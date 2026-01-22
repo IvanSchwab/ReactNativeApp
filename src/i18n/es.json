@@ -1,0 +1,55 @@
+{
+    "app": {
+        "name": "Notas Rápidas"
+    },
+    "home": {
+        "title": "Notas Rápidas",
+        "searchPlaceholder": "Buscar notas...",
+        "loading": "Cargando notas...",
+        "emptyTitle": "Sin notas aún",
+        "emptySubtitle": "Toca el botón + para crear tu primera nota",
+        "noResults": "No se encontraron notas",
+        "noResultsSubtitle": "Ninguna nota coincide con \"{query}\"",
+        "createNote": "Crear Nota",
+        "all": "Todas"
+    },
+    "noteEditor": {
+        "newNote": "Nueva Nota",
+        "editNote": "Editar Nota",
+        "titlePlaceholder": "Título de la nota...",
+        "contentPlaceholder": "Escribe tu nota aquí...",
+        "category": "Categoría",
+        "save": "Guardar",
+        "saving": "Guardando...",
+        "deleteNote": "Eliminar Nota",
+        "deleteTitle": "Eliminar Nota",
+        "deleteMessage": "¿Estás seguro de que quieres eliminar esta nota? Esta acción no se puede deshacer.",
+        "cancel": "Cancelar",
+        "delete": "Eliminar",
+        "emptyNoteTitle": "Nota Vacía",
+        "emptyNoteMessage": "Por favor agrega un título o contenido para guardar la nota.",
+        "errorTitle": "Error",
+        "saveError": "Error al guardar la nota. Intenta de nuevo.",
+        "deleteError": "Error al eliminar la nota."
+    },
+    "settings": {
+        "title": "Configuración",
+        "appearance": "Apariencia",
+        "darkMode": "Modo Oscuro",
+        "lightMode": "Modo Claro",
+        "language": "Idioma",
+        "english": "English",
+        "spanish": "Español",
+        "about": "Acerca de",
+        "version": "Versión",
+        "appDescription": "Una app de notas simple y elegante"
+    },
+    "categories": {
+        "General": "General",
+        "Appointments": "Citas",
+        "Birthdays": "Cumpleaños",
+        "Reminders": "Recordatorios",
+        "Meetings": "Reuniones",
+        "Personal": "Personal"
+    }
+}

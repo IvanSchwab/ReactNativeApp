@@ -21,10 +21,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { colors, spacing, borderRadius, typography, shadows } from '../constants/theme';
+import { colors, getColors, spacing, borderRadius, typography, shadows } from '../constants/theme';
 import { Note, Category, RootStackParamList } from '../types';
 import { noteStorageService } from '../services/storage';
 import { NoteCard } from '../components';
+import { useTheme } from '../contexts/ThemeContext';
+import { useI18n } from '../contexts/I18nContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
 
@@ -45,6 +47,9 @@ export default function HomeScreen() {
     const navigation = useNavigation<NavigationProp>();
     const insets = useSafeAreaInsets();
     const tabScrollRef = useRef<ScrollView>(null);
+    const { isDark } = useTheme();
+    const { t } = useI18n();
+    const themeColors = getColors(isDark);
 
     const [notes, setNotes] = useState<Note[]>([]);
     const [allNotes, setAllNotes] = useState<Note[]>([]);
@@ -174,14 +179,14 @@ export default function HomeScreen() {
             const tabs: CategoryTab[] = [
                 {
                     id: null,
-                    name: 'All',
+                    name: t('home.all'),
                     icon: '📋',
-                    color: colors.primary,
+                    color: themeColors.primary,
                     count: loadedNotes.length,
                 },
                 ...loadedCategories.map((cat) => ({
                     id: cat.id,
-                    name: cat.name,
+                    name: t(`categories.${cat.name}`) || cat.name,
                     icon: cat.icon,
                     color: cat.color,
                     count: noteCounts.get(cat.id) ?? 0,
@@ -197,7 +202,7 @@ export default function HomeScreen() {
             setIsLoading(false);
             setIsRefreshing(false);
         }
-    }, [selectedCategory, searchQuery]);
+    }, [selectedCategory, searchQuery, t, themeColors.primary]);
 
     const filterNotes = (
         allNotesData: Note[],
@@ -287,19 +292,19 @@ export default function HomeScreen() {
 
     const renderSearchBar = () => (
         <View style={styles.searchContainer}>
-            <View style={styles.searchBar}>
+            <View style={[styles.searchBar, { backgroundColor: themeColors.surface }]}>
                 <Text style={styles.searchIcon}>🔍</Text>
                 <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search notes..."
-                    placeholderTextColor={colors.textTertiary}
+                    style={[styles.searchInput, { color: themeColors.text }]}
+                    placeholder={t('home.searchPlaceholder')}
+                    placeholderTextColor={themeColors.textTertiary}
                     value={searchQuery}
                     onChangeText={setSearchQuery}
                     returnKeyType="search"
                 />
                 {searchQuery.length > 0 && (
                     <TouchableOpacity onPress={() => setSearchQuery('')}>
-                        <Text style={styles.clearIcon}>✕</Text>
+                        <Text style={[styles.clearIcon, { color: themeColors.textTertiary }]}>✕</Text>
                     </TouchableOpacity>
                 )}
             </View>
@@ -308,7 +313,7 @@ export default function HomeScreen() {
 
     const renderCategoryTabs = () => {
         return (
-            <View style={styles.tabsContainer}>
+            <View style={[styles.tabsContainer, { borderBottomColor: themeColors.border }]}>
                 <ScrollView
                     ref={tabScrollRef}
                     horizontal
@@ -329,6 +334,7 @@ export default function HomeScreen() {
                                     <Text
                                         style={[
                                             styles.tabText,
+                                            { color: themeColors.textSecondary },
                                             isActive && styles.tabTextActive,
                                             isActive && { color: tab.color },
                                         ]}
@@ -373,17 +379,17 @@ export default function HomeScreen() {
     const renderEmptyState = () => (
         <View style={styles.emptyState}>
             <Text style={styles.emptyStateIcon}>📝</Text>
-            <Text style={styles.emptyStateTitle}>
-                {searchQuery ? 'No notes found' : 'No notes yet'}
+            <Text style={[styles.emptyStateTitle, { color: themeColors.text }]}>
+                {searchQuery ? t('home.noResults') : t('home.emptyTitle')}
             </Text>
-            <Text style={styles.emptyStateSubtitle}>
+            <Text style={[styles.emptyStateSubtitle, { color: themeColors.textSecondary }]}>
                 {searchQuery
-                    ? `No notes match "${searchQuery}"`
-                    : 'Tap the + button to create your first note'}
+                    ? t('home.noResultsSubtitle', { query: searchQuery })
+                    : t('home.emptySubtitle')}
             </Text>
             {!searchQuery && (
-                <TouchableOpacity style={styles.emptyStateButton} onPress={handleAddNote}>
-                    <Text style={styles.emptyStateButtonText}>Create Note</Text>
+                <TouchableOpacity style={[styles.emptyStateButton, { backgroundColor: themeColors.primary }]} onPress={handleAddNote}>
+                    <Text style={[styles.emptyStateButtonText, { color: themeColors.textInverse }]}>{t('home.createNote')}</Text>
                 </TouchableOpacity>
             )}
         </View>
@@ -425,18 +431,29 @@ export default function HomeScreen() {
 
     if (isLoading) {
         return (
-            <View style={[styles.container, styles.centered]}>
-                <ActivityIndicator size="large" color={colors.primary} />
-                <Text style={styles.loadingText}>Loading notes...</Text>
+            <View style={[styles.container, { backgroundColor: themeColors.background }, styles.centered]}>
+                <ActivityIndicator size="large" color={themeColors.primary} />
+                <Text style={[styles.loadingText, { color: themeColors.textSecondary }]}>{t('home.loading')}</Text>
             </View>
         );
     }
 
+    const handleSettingsPress = () => {
+        navigation.navigate('Settings');
+    };
+
     return (
-        <View style={[styles.container, { paddingTop: insets.top }]}>
+        <View style={[styles.container, { backgroundColor: themeColors.background, paddingTop: insets.top }]}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Quick Notes</Text>
+                <Text style={[styles.headerTitle, { color: themeColors.text }]}>{t('home.title')}</Text>
+                <TouchableOpacity
+                    style={styles.settingsButton}
+                    onPress={handleSettingsPress}
+                    activeOpacity={0.7}
+                >
+                    <Text style={styles.settingsIcon}>⚙️</Text>
+                </TouchableOpacity>
             </View>
 
             {/* Search Bar */}
@@ -466,8 +483,8 @@ export default function HomeScreen() {
                         <RefreshControl
                             refreshing={isRefreshing}
                             onRefresh={handleRefresh}
-                            tintColor={colors.primary}
-                            colors={[colors.primary]}
+                            tintColor={themeColors.primary}
+                            colors={[themeColors.primary]}
                         />
                     }
                     showsVerticalScrollIndicator={false}
@@ -478,11 +495,11 @@ export default function HomeScreen() {
 
             {/* FAB */}
             <TouchableOpacity
-                style={[styles.fab, { bottom: insets.bottom + 24 }]}
+                style={[styles.fab, { backgroundColor: themeColors.primary, bottom: insets.bottom + 24 }]}
                 onPress={handleAddNote}
                 activeOpacity={0.85}
             >
-                <Text style={styles.fabIcon}>+</Text>
+                <Text style={[styles.fabIcon, { color: themeColors.textInverse }]}>+</Text>
             </TouchableOpacity>
         </View>
     );
@@ -505,6 +522,9 @@ const styles = StyleSheet.create({
 
     // Header
     header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
         paddingHorizontal: HORIZONTAL_PADDING,
         paddingTop: spacing.lg,
         paddingBottom: spacing.sm,
@@ -513,6 +533,12 @@ const styles = StyleSheet.create({
         fontSize: typography.fontSize.title,
         fontWeight: typography.fontWeight.bold,
         color: colors.text,
+    },
+    settingsButton: {
+        padding: spacing.sm,
+    },
+    settingsIcon: {
+        fontSize: typography.fontSize.xl,
     },
 
     // Search

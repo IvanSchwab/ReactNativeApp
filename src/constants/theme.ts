@@ -4,9 +4,9 @@
  */
 
 /**
- * Color palette
+ * Dark mode color palette
  */
-export const colors = {
+export const darkColors = {
     // Primary brand colors
     primary: '#6366f1',
     primaryLight: '#818cf8',
@@ -70,6 +70,86 @@ export const colors = {
     overlay: 'rgba(0, 0, 0, 0.5)',
     transparent: 'transparent',
 } as const;
+
+/**
+ * Light mode color palette
+ */
+export const lightColors = {
+    // Primary brand colors
+    primary: '#6366f1',
+    primaryLight: '#818cf8',
+    primaryDark: '#4f46e5',
+
+    // Background colors
+    background: '#f8f9fa',
+    surface: '#ffffff',
+    surfaceLight: '#f1f3f4',
+    surfaceElevated: '#ffffff',
+
+    // Text colors
+    text: '#1a1a2e',
+    textSecondary: '#5f6368',
+    textTertiary: '#9aa0a6',
+    textInverse: '#ffffff',
+
+    // Semantic colors
+    success: '#10b981',
+    successLight: '#34d399',
+    warning: '#f59e0b',
+    warningLight: '#fbbf24',
+    error: '#ef4444',
+    errorLight: '#f87171',
+    info: '#06b6d4',
+    infoLight: '#22d3ee',
+
+    // Category colors (matching default categories)
+    categories: {
+        general: '#6366f1',
+        appointments: '#8b5cf6',
+        birthdays: '#ec4899',
+        reminders: '#f59e0b',
+        meetings: '#06b6d4',
+        personal: '#10b981',
+    },
+
+    // Pastel colors for sticky notes (softer versions)
+    pastel: {
+        general: '#a5b4fc',
+        appointments: '#c4b5fd',
+        birthdays: '#f9a8d4',
+        reminders: '#fde68a',
+        meetings: '#a5f3fc',
+        personal: '#a7f3d0',
+    },
+
+    // Text colors for pastel backgrounds (darker for contrast)
+    pastelText: {
+        general: '#3730a3',
+        appointments: '#5b21b6',
+        birthdays: '#9d174d',
+        reminders: '#92400e',
+        meetings: '#155e75',
+        personal: '#065f46',
+    },
+
+    // Utility colors
+    border: '#e0e0e0',
+    borderLight: '#eeeeee',
+    overlay: 'rgba(0, 0, 0, 0.3)',
+    transparent: 'transparent',
+} as const;
+
+/**
+ * Get colors based on theme mode
+ */
+export function getColors(isDark: boolean) {
+    return isDark ? darkColors : lightColors;
+}
+
+/**
+ * Default colors export (dark mode for backwards compatibility)
+ */
+export const colors = darkColors;
 
 /**
  * Spacing scale (in pixels)

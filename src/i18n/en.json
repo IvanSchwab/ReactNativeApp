@@ -1,0 +1,55 @@
+{
+    "app": {
+        "name": "Quick Notes"
+    },
+    "home": {
+        "title": "Quick Notes",
+        "searchPlaceholder": "Search notes...",
+        "loading": "Loading notes...",
+        "emptyTitle": "No notes yet",
+        "emptySubtitle": "Tap the + button to create your first note",
+        "noResults": "No notes found",
+        "noResultsSubtitle": "No notes match \"{query}\"",
+        "createNote": "Create Note",
+        "all": "All"
+    },
+    "noteEditor": {
+        "newNote": "New Note",
+        "editNote": "Edit Note",
+        "titlePlaceholder": "Note title...",
+        "contentPlaceholder": "Write your note here...",
+        "category": "Category",
+        "save": "Save",
+        "saving": "Saving...",
+        "deleteNote": "Delete Note",
+        "deleteTitle": "Delete Note",
+        "deleteMessage": "Are you sure you want to delete this note? This action cannot be undone.",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "emptyNoteTitle": "Empty Note",
+        "emptyNoteMessage": "Please add a title or content to save the note.",
+        "errorTitle": "Error",
+        "saveError": "Failed to save note. Please try again.",
+        "deleteError": "Failed to delete note."
+    },
+    "settings": {
+        "title": "Settings",
+        "appearance": "Appearance",
+        "darkMode": "Dark Mode",
+        "lightMode": "Light Mode",
+        "language": "Language",
+        "english": "English",
+        "spanish": "Español",
+        "about": "About",
+        "version": "Version",
+        "appDescription": "A simple and elegant notes app"
+    },
+    "categories": {
+        "General": "General",
+        "Appointments": "Appointments",
+        "Birthdays": "Birthdays",
+        "Reminders": "Reminders",
+        "Meetings": "Meetings",
+        "Personal": "Personal"
+    }
+}

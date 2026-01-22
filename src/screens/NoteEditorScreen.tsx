@@ -23,6 +23,7 @@ import type { RouteProp } from '@react-navigation/native';
 import { colors, spacing, borderRadius, typography } from '../constants/theme';
 import { Note, Category, RootStackParamList, CreateNoteInput, UpdateNoteInput } from '../types';
 import { noteStorageService } from '../services/storage';
+import { useI18n } from '../contexts/I18nContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'NoteEditor'>;
 type EditorRouteProp = RouteProp<RootStackParamList, 'NoteEditor'>;
@@ -31,6 +32,7 @@ export default function NoteEditorScreen() {
     const navigation = useNavigation<NavigationProp>();
     const route = useRoute<EditorRouteProp>();
     const insets = useSafeAreaInsets();
+    const { t } = useI18n();
 
     const { noteId, categoryId: initialCategoryId } = route.params ?? {};
     const isEditing = !!noteId;
@@ -49,16 +51,16 @@ export default function NoteEditorScreen() {
 
     useLayoutEffect(() => {
         navigation.setOptions({
-            title: isEditing ? 'Edit Note' : 'New Note',
+            title: isEditing ? t('noteEditor.editNote') : t('noteEditor.newNote'),
             headerRight: () => (
                 <TouchableOpacity onPress={handleSave} disabled={isSaving}>
                     <Text style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}>
-                        {isSaving ? 'Saving...' : 'Save'}
+                        {isSaving ? t('noteEditor.saving') : t('noteEditor.save')}
                     </Text>
                 </TouchableOpacity>
             ),
         });
-    }, [navigation, isEditing, isSaving, title, content, selectedCategoryId]);
+    }, [navigation, isEditing, isSaving, title, content, selectedCategoryId, t]);
 
     const loadData = async () => {
         const loadedCategories = await noteStorageService.getAllCategories();
@@ -79,7 +81,7 @@ export default function NoteEditorScreen() {
 
     const handleSave = async () => {
         if (!title.trim() && !content.trim()) {
-            Alert.alert('Empty Note', 'Please add a title or content to save the note.');
+            Alert.alert(t('noteEditor.emptyNoteTitle'), t('noteEditor.emptyNoteMessage'));
             return;
         }
 
@@ -111,7 +113,7 @@ export default function NoteEditorScreen() {
 
             navigation.goBack();
         } catch (error) {
-            Alert.alert('Error', 'Failed to save note. Please try again.');
+            Alert.alert(t('noteEditor.errorTitle'), t('noteEditor.saveError'));
             console.error('Save error:', error);
         } finally {
             setIsSaving(false);
@@ -122,19 +124,19 @@ export default function NoteEditorScreen() {
         if (!noteId) return;
 
         Alert.alert(
-            'Delete Note',
-            'Are you sure you want to delete this note? This action cannot be undone.',
+            t('noteEditor.deleteTitle'),
+            t('noteEditor.deleteMessage'),
             [
-                { text: 'Cancel', style: 'cancel' },
+                { text: t('noteEditor.cancel'), style: 'cancel' },
                 {
-                    text: 'Delete',
+                    text: t('noteEditor.delete'),
                     style: 'destructive',
                     onPress: async () => {
                         const result = await noteStorageService.deleteNote(noteId);
                         if (result.success) {
                             navigation.goBack();
                         } else {
-                            Alert.alert('Error', 'Failed to delete note.');
+                            Alert.alert(t('noteEditor.errorTitle'), t('noteEditor.deleteError'));
                         }
                     },
                 },
@@ -161,7 +163,7 @@ export default function NoteEditorScreen() {
                 {/* Title Input */}
                 <TextInput
                     style={styles.titleInput}
-                    placeholder="Note title..."
+                    placeholder={t('noteEditor.titlePlaceholder')}
                     placeholderTextColor={colors.textTertiary}
                     value={title}
                     onChangeText={(text) => {
@@ -174,7 +176,7 @@ export default function NoteEditorScreen() {
 
                 {/* Category Selector */}
                 <View style={styles.categorySection}>
-                    <Text style={styles.sectionLabel}>Category</Text>
+                    <Text style={styles.sectionLabel}>{t('noteEditor.category')}</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                         <View style={styles.categoryList}>
                             {categories.map((category) => (
@@ -208,7 +210,7 @@ export default function NoteEditorScreen() {
                 {/* Content Input */}
                 <TextInput
                     style={styles.contentInput}
-                    placeholder="Write your note here..."
+                    placeholder={t('noteEditor.contentPlaceholder')}
                     placeholderTextColor={colors.textTertiary}
                     value={content}
                     onChangeText={(text) => {
@@ -222,7 +224,7 @@ export default function NoteEditorScreen() {
                 {/* Delete Button (only when editing) */}
                 {isEditing && (
                     <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
-                        <Text style={styles.deleteButtonText}>🗑️ Delete Note</Text>
+                        <Text style={styles.deleteButtonText}>🗑️ {t('noteEditor.deleteNote')}</Text>
                     </TouchableOpacity>
                 )}
             </ScrollView>
