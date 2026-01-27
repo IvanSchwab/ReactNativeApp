@@ -7,10 +7,13 @@ export type {
     Note,
     NoteReminder,
     Category,
+    Group,
     DefaultCategoryType,
     RecurringPattern,
     CreateNoteInput,
     UpdateNoteInput,
+    CreateGroupInput,
+    UpdateGroupInput,
     NoteFilters,
     NoteSortOptions,
 } from './note';

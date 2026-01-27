@@ -11,7 +11,21 @@
         "noResults": "No notes found",
         "noResultsSubtitle": "No notes match \"{query}\"",
         "createNote": "Create Note",
-        "all": "All"
+        "all": "All",
+        "selectNotes": "Select notes",
+        "selected": "{count} selected",
+        "delete": "Delete",
+        "complete": "Complete",
+        "cancel": "Cancel",
+        "deleteConfirmTitle": "Delete {count} notes?",
+        "deleteConfirmMessage": "This action cannot be undone.",
+        "showCompleted": "Show completed",
+        "hideCompleted": "Hide completed",
+        "markAsCompleted": "Mark as completed",
+        "markAsIncomplete": "Mark as incomplete",
+        "moveToGroup": "Move",
+        "selectGroup": "Select Group",
+        "ungrouped": "Ungrouped"
     },
     "noteEditor": {
         "newNote": "New Note",
@@ -19,6 +33,8 @@
         "titlePlaceholder": "Note title...",
         "contentPlaceholder": "Write your note here...",
         "category": "Category",
+        "group": "Group",
+        "noGroup": "No Group",
         "save": "Save",
         "saving": "Saving...",
         "deleteNote": "Delete Note",
@@ -51,5 +67,27 @@
         "Reminders": "Reminders",
         "Meetings": "Meetings",
         "Personal": "Personal"
+    },
+    "groups": {
+        "title": "Groups",
+        "allNotes": "All Notes",
+        "newGroup": "New Group",
+        "editGroup": "Edit Group",
+        "deleteGroup": "Delete Group",
+        "groupName": "Group Name",
+        "groupNamePlaceholder": "Enter group name...",
+        "selectColor": "Select Color",
+        "selectIcon": "Select Icon (optional)",
+        "deleteConfirmTitle": "Delete Group?",
+        "deleteConfirmMessage": "Notes in this group will become ungrouped. This cannot be undone.",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "save": "Save",
+        "create": "Create"
+    },
+    "exit": {
+        "title": "Exit app?",
+        "cancel": "Cancel",
+        "confirm": "Exit"
     }
 }

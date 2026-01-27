@@ -8,8 +8,11 @@ import { v4 as uuidv4 } from 'uuid';
 import {
     Note,
     Category,
+    Group,
     CreateNoteInput,
     UpdateNoteInput,
+    CreateGroupInput,
+    UpdateGroupInput,
     NoteFilters,
     NoteSortOptions,
 } from '../../types/note';
@@ -24,6 +27,7 @@ export class NoteStorageService {
     private storage: AsyncStorageProvider;
     private notesCache: Note[] | null = null;
     private categoriesCache: Category[] | null = null;
+    private groupsCache: Group[] | null = null;
 
     constructor(storage: AsyncStorageProvider = storageProvider) {
         this.storage = storage;
@@ -90,11 +94,13 @@ export class NoteStorageService {
                 title: input.title.trim(),
                 content: input.content,
                 categoryId: input.categoryId || getDefaultCategory().id,
+                groupId: input.groupId ?? null,
                 tags: input.tags ?? [],
                 createdAt: now,
                 updatedAt: now,
                 isPinned: input.isPinned ?? false,
                 isArchived: false,
+                isCompleted: false,
                 reminder: input.reminder
                     ? {
                         id: uuidv4(),
@@ -137,9 +143,11 @@ export class NoteStorageService {
                 title: input.title?.trim() ?? existing.title,
                 content: input.content ?? existing.content,
                 categoryId: input.categoryId ?? existing.categoryId,
+                groupId: input.groupId !== undefined ? input.groupId : existing.groupId,
                 tags: input.tags ?? existing.tags,
                 isPinned: input.isPinned ?? existing.isPinned,
                 isArchived: input.isArchived ?? existing.isArchived,
+                isCompleted: input.isCompleted ?? existing.isCompleted ?? false,
                 updatedAt: new Date(),
             };
 
@@ -214,6 +222,38 @@ export class NoteStorageService {
             return { success: false, error: 'Note not found' };
         }
         return this.updateNote({ id, isArchived: !note.isArchived });
+    }
+
+    /**
+     * Toggle note completed status
+     */
+    async toggleCompleted(id: string): Promise<StorageResult<Note>> {
+        const note = await this.getNoteById(id);
+        if (!note) {
+            return { success: false, error: 'Note not found' };
+        }
+        return this.updateNote({ id, isCompleted: !note.isCompleted });
+    }
+
+    /**
+     * Bulk mark notes as completed
+     */
+    async markNotesAsCompleted(ids: string[]): Promise<StorageResult<void>> {
+        try {
+            const notes = await this.getAllNotes();
+            const updatedNotes = notes.map((note) =>
+                ids.includes(note.id)
+                    ? { ...note, isCompleted: true, updatedAt: new Date() }
+                    : note
+            );
+            await this.saveNotes(updatedNotes);
+            return { success: true };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to mark notes as completed',
+            };
+        }
     }
 
     /**
@@ -371,6 +411,162 @@ export class NoteStorageService {
     }
 
     // ============================================================
+    // GROUPS CRUD
+    // ============================================================
+
+    /**
+     * Get all groups
+     */
+    async getAllGroups(): Promise<Group[]> {
+        if (this.groupsCache) {
+            return this.groupsCache;
+        }
+
+        const groups = await this.storage.get<Group[]>(STORAGE_KEYS.GROUPS);
+        this.groupsCache = groups ?? [];
+        return this.groupsCache;
+    }
+
+    /**
+     * Get group by ID
+     */
+    async getGroupById(id: string): Promise<Group | null> {
+        const groups = await this.getAllGroups();
+        return groups.find((g) => g.id === id) ?? null;
+    }
+
+    /**
+     * Create a new group
+     */
+    async createGroup(input: CreateGroupInput): Promise<StorageResult<Group>> {
+        try {
+            const groups = await this.getAllGroups();
+            const maxOrder = groups.length > 0 ? Math.max(...groups.map((g) => g.order)) : -1;
+
+            const newGroup: Group = {
+                id: `grp_${uuidv4().slice(0, 8)}`,
+                name: input.name.trim(),
+                color: input.color,
+                icon: input.icon,
+                order: maxOrder + 1,
+                isDefault: false,
+            };
+
+            groups.push(newGroup);
+            await this.saveGroups(groups);
+
+            return { success: true, data: newGroup };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to create group',
+            };
+        }
+    }
+
+    /**
+     * Update a group
+     */
+    async updateGroup(input: UpdateGroupInput): Promise<StorageResult<Group>> {
+        try {
+            const groups = await this.getAllGroups();
+            const index = groups.findIndex((g) => g.id === input.id);
+
+            if (index === -1) {
+                return { success: false, error: 'Group not found' };
+            }
+
+            const updated: Group = {
+                ...groups[index],
+                name: input.name?.trim() ?? groups[index].name,
+                color: input.color ?? groups[index].color,
+                icon: input.icon !== undefined ? input.icon : groups[index].icon,
+            };
+
+            groups[index] = updated;
+            await this.saveGroups(groups);
+
+            return { success: true, data: updated };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to update group',
+            };
+        }
+    }
+
+    /**
+     * Delete a group
+     * Notes with this group will become ungrouped
+     */
+    async deleteGroup(id: string): Promise<StorageResult<void>> {
+        try {
+            const groups = await this.getAllGroups();
+            const group = groups.find((g) => g.id === id);
+
+            if (!group) {
+                return { success: false, error: 'Group not found' };
+            }
+
+            // Ungroup notes that were in this group
+            const notes = await this.getAllNotes();
+            const updatedNotes = notes.map((note) =>
+                note.groupId === id ? { ...note, groupId: null } : note
+            );
+            await this.saveNotes(updatedNotes);
+
+            // Remove group
+            const filtered = groups.filter((g) => g.id !== id);
+            await this.saveGroups(filtered);
+
+            return { success: true };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to delete group',
+            };
+        }
+    }
+
+    /**
+     * Get notes count by group
+     */
+    async getNotesCountByGroup(): Promise<Map<string, number>> {
+        const notes = await this.getAllNotes();
+        const counts = new Map<string, number>();
+
+        notes.forEach((note) => {
+            if (!note.isArchived && note.groupId) {
+                const current = counts.get(note.groupId) ?? 0;
+                counts.set(note.groupId, current + 1);
+            }
+        });
+
+        return counts;
+    }
+
+    /**
+     * Move notes to a group
+     */
+    async moveNotesToGroup(noteIds: string[], groupId: string | null): Promise<StorageResult<void>> {
+        try {
+            const notes = await this.getAllNotes();
+            const updatedNotes = notes.map((note) =>
+                noteIds.includes(note.id)
+                    ? { ...note, groupId, updatedAt: new Date() }
+                    : note
+            );
+            await this.saveNotes(updatedNotes);
+            return { success: true };
+        } catch (error) {
+            return {
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to move notes to group',
+            };
+        }
+    }
+
+    // ============================================================
     // SEARCH & STATS
     // ============================================================
 
@@ -446,6 +642,7 @@ export class NoteStorageService {
     clearCache(): void {
         this.notesCache = null;
         this.categoriesCache = null;
+        this.groupsCache = null;
     }
 
     /**
@@ -470,11 +667,27 @@ export class NoteStorageService {
         this.categoriesCache = categories;
     }
 
+    private async saveGroups(groups: Group[]): Promise<void> {
+        await this.storage.set(STORAGE_KEYS.GROUPS, groups);
+        this.groupsCache = groups;
+    }
+
     private applyFilters(notes: Note[], filters: NoteFilters): Note[] {
         return notes.filter((note) => {
             // Category filter
             if (filters.categoryId && note.categoryId !== filters.categoryId) {
                 return false;
+            }
+
+            // Group filter
+            if (filters.groupId !== undefined) {
+                if (filters.groupId === null) {
+                    // Show only ungrouped notes
+                    if (note.groupId !== null && note.groupId !== undefined) return false;
+                } else {
+                    // Show notes in specific group
+                    if (note.groupId !== filters.groupId) return false;
+                }
             }
 
             // Tags filter (note must have ALL specified tags)
@@ -500,6 +713,11 @@ export class NoteStorageService {
 
             // Archived filter
             if (filters.isArchived !== undefined && note.isArchived !== filters.isArchived) {
+                return false;
+            }
+
+            // Completed filter
+            if (filters.isCompleted !== undefined && note.isCompleted !== filters.isCompleted) {
                 return false;
             }
 

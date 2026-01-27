@@ -83,6 +83,7 @@ export interface SyncableNote {
 export const STORAGE_KEYS = {
     NOTES: 'notes',
     CATEGORIES: 'categories',
+    GROUPS: 'groups',
     SETTINGS: 'settings',
     LAST_SYNC: 'lastSync',
     DEVICE_ID: 'deviceId',

@@ -20,10 +20,12 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 
-import { colors, spacing, borderRadius, typography } from '../constants/theme';
-import { Note, Category, RootStackParamList, CreateNoteInput, UpdateNoteInput } from '../types';
+import { Ionicons } from '@expo/vector-icons';
+import { getColors, spacing, borderRadius, typography, iconSize } from '../constants/theme';
+import { Note, Category, Group, RootStackParamList, CreateNoteInput, UpdateNoteInput } from '../types';
 import { noteStorageService } from '../services/storage';
 import { useI18n } from '../contexts/I18nContext';
+import { useTheme } from '../contexts/ThemeContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'NoteEditor'>;
 type EditorRouteProp = RouteProp<RootStackParamList, 'NoteEditor'>;
@@ -33,6 +35,8 @@ export default function NoteEditorScreen() {
     const route = useRoute<EditorRouteProp>();
     const insets = useSafeAreaInsets();
     const { t } = useI18n();
+    const { isDark } = useTheme();
+    const themeColors = getColors(isDark);
 
     const { noteId, categoryId: initialCategoryId } = route.params ?? {};
     const isEditing = !!noteId;
@@ -40,7 +44,9 @@ export default function NoteEditorScreen() {
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
     const [selectedCategoryId, setSelectedCategoryId] = useState<string>('cat_general');
+    const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
     const [categories, setCategories] = useState<Category[]>([]);
+    const [groups, setGroups] = useState<Group[]>([]);
     const [isSaving, setIsSaving] = useState(false);
     const [hasChanges, setHasChanges] = useState(false);
     const [originalNote, setOriginalNote] = useState<Note | null>(null);
@@ -54,17 +60,21 @@ export default function NoteEditorScreen() {
             title: isEditing ? t('noteEditor.editNote') : t('noteEditor.newNote'),
             headerRight: () => (
                 <TouchableOpacity onPress={handleSave} disabled={isSaving}>
-                    <Text style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}>
+                    <Text style={[styles.saveButton, { color: themeColors.primary }, isSaving && styles.saveButtonDisabled]}>
                         {isSaving ? t('noteEditor.saving') : t('noteEditor.save')}
                     </Text>
                 </TouchableOpacity>
             ),
         });
-    }, [navigation, isEditing, isSaving, title, content, selectedCategoryId, t]);
+    }, [navigation, isEditing, isSaving, title, content, selectedCategoryId, t, themeColors.primary]);
 
     const loadData = async () => {
-        const loadedCategories = await noteStorageService.getAllCategories();
+        const [loadedCategories, loadedGroups] = await Promise.all([
+            noteStorageService.getAllCategories(),
+            noteStorageService.getAllGroups(),
+        ]);
         setCategories(loadedCategories);
+        setGroups(loadedGroups);
 
         if (noteId) {
             const note = await noteStorageService.getNoteById(noteId);
@@ -73,6 +83,7 @@ export default function NoteEditorScreen() {
                 setTitle(note.title);
                 setContent(note.content);
                 setSelectedCategoryId(note.categoryId);
+                setSelectedGroupId(note.groupId ?? null);
             }
         } else if (initialCategoryId) {
             setSelectedCategoryId(initialCategoryId);
@@ -94,6 +105,7 @@ export default function NoteEditorScreen() {
                     title: title.trim() || 'Untitled',
                     content,
                     categoryId: selectedCategoryId,
+                    groupId: selectedGroupId,
                 };
                 const result = await noteStorageService.updateNote(updateInput);
                 if (!result.success) {
@@ -104,6 +116,7 @@ export default function NoteEditorScreen() {
                     title: title.trim() || 'Untitled',
                     content,
                     categoryId: selectedCategoryId,
+                    groupId: selectedGroupId,
                 };
                 const result = await noteStorageService.createNote(createInput);
                 if (!result.success) {
@@ -149,9 +162,16 @@ export default function NoteEditorScreen() {
         return category?.icon ?? '📝';
     };
 
+    /**
+     * Translate category name
+     */
+    const getCategoryDisplayName = (categoryName: string) => {
+        return t(`categories.${categoryName}`) || categoryName;
+    };
+
     return (
         <KeyboardAvoidingView
-            style={styles.container}
+            style={[styles.container, { backgroundColor: themeColors.background }]}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             keyboardVerticalOffset={100}
         >
@@ -162,9 +182,9 @@ export default function NoteEditorScreen() {
             >
                 {/* Title Input */}
                 <TextInput
-                    style={styles.titleInput}
+                    style={[styles.titleInput, { color: themeColors.text }]}
                     placeholder={t('noteEditor.titlePlaceholder')}
-                    placeholderTextColor={colors.textTertiary}
+                    placeholderTextColor={themeColors.textTertiary}
                     value={title}
                     onChangeText={(text) => {
                         setTitle(text);
@@ -176,7 +196,7 @@ export default function NoteEditorScreen() {
 
                 {/* Category Selector */}
                 <View style={styles.categorySection}>
-                    <Text style={styles.sectionLabel}>{t('noteEditor.category')}</Text>
+                    <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>{t('noteEditor.category')}</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                         <View style={styles.categoryList}>
                             {categories.map((category) => (
@@ -184,8 +204,8 @@ export default function NoteEditorScreen() {
                                     key={category.id}
                                     style={[
                                         styles.categoryOption,
-                                        selectedCategoryId === category.id && styles.categoryOptionSelected,
-                                        { borderColor: category.color },
+                                        { backgroundColor: themeColors.surface, borderColor: category.color },
+                                        selectedCategoryId === category.id && { backgroundColor: themeColors.surfaceLight },
                                     ]}
                                     onPress={() => {
                                         setSelectedCategoryId(category.id);
@@ -196,10 +216,84 @@ export default function NoteEditorScreen() {
                                     <Text
                                         style={[
                                             styles.categoryName,
-                                            selectedCategoryId === category.id && styles.categoryNameSelected,
+                                            { color: themeColors.textSecondary },
+                                            selectedCategoryId === category.id && { color: themeColors.text, fontWeight: typography.fontWeight.medium },
                                         ]}
                                     >
-                                        {category.name}
+                                        {getCategoryDisplayName(category.name)}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    </ScrollView>
+                </View>
+
+                {/* Group Selector */}
+                <View style={styles.categorySection}>
+                    <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>{t('noteEditor.group')}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        <View style={styles.categoryList}>
+                            {/* No Group option */}
+                            <TouchableOpacity
+                                style={[
+                                    styles.categoryOption,
+                                    { backgroundColor: themeColors.surface, borderColor: themeColors.border },
+                                    selectedGroupId === null && { backgroundColor: themeColors.surfaceLight },
+                                ]}
+                                onPress={() => {
+                                    setSelectedGroupId(null);
+                                    setHasChanges(true);
+                                }}
+                            >
+                                <Ionicons
+                                    name="remove-circle-outline"
+                                    size={iconSize.md}
+                                    color={themeColors.textTertiary}
+                                    style={styles.groupIcon}
+                                />
+                                <Text
+                                    style={[
+                                        styles.categoryName,
+                                        { color: themeColors.textSecondary },
+                                        selectedGroupId === null && { color: themeColors.text, fontWeight: typography.fontWeight.medium },
+                                    ]}
+                                >
+                                    {t('noteEditor.noGroup')}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {/* Group options */}
+                            {groups.map((group) => (
+                                <TouchableOpacity
+                                    key={group.id}
+                                    style={[
+                                        styles.categoryOption,
+                                        { backgroundColor: themeColors.surface, borderColor: group.color },
+                                        selectedGroupId === group.id && { backgroundColor: themeColors.surfaceLight },
+                                    ]}
+                                    onPress={() => {
+                                        setSelectedGroupId(group.id);
+                                        setHasChanges(true);
+                                    }}
+                                >
+                                    {group.icon ? (
+                                        <Text style={styles.categoryIcon}>{group.icon}</Text>
+                                    ) : (
+                                        <Ionicons
+                                            name="folder"
+                                            size={iconSize.md}
+                                            color={group.color}
+                                            style={styles.groupIcon}
+                                        />
+                                    )}
+                                    <Text
+                                        style={[
+                                            styles.categoryName,
+                                            { color: themeColors.textSecondary },
+                                            selectedGroupId === group.id && { color: themeColors.text, fontWeight: typography.fontWeight.medium },
+                                        ]}
+                                    >
+                                        {group.name}
                                     </Text>
                                 </TouchableOpacity>
                             ))}
@@ -209,9 +303,9 @@ export default function NoteEditorScreen() {
 
                 {/* Content Input */}
                 <TextInput
-                    style={styles.contentInput}
+                    style={[styles.contentInput, { color: themeColors.text }]}
                     placeholder={t('noteEditor.contentPlaceholder')}
-                    placeholderTextColor={colors.textTertiary}
+                    placeholderTextColor={themeColors.textTertiary}
                     value={content}
                     onChangeText={(text) => {
                         setContent(text);
@@ -223,7 +317,7 @@ export default function NoteEditorScreen() {
 
                 {/* Delete Button (only when editing) */}
                 {isEditing && (
-                    <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
+                    <TouchableOpacity style={[styles.deleteButton, { backgroundColor: themeColors.surface }]} onPress={handleDelete}>
                         <Text style={styles.deleteButtonText}>🗑️ {t('noteEditor.deleteNote')}</Text>
                     </TouchableOpacity>
                 )}
@@ -235,7 +329,6 @@ export default function NoteEditorScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: colors.background,
     },
     scrollView: {
         flex: 1,
@@ -246,14 +339,12 @@ const styles = StyleSheet.create({
     titleInput: {
         fontSize: typography.fontSize.xxl,
         fontWeight: typography.fontWeight.bold,
-        color: colors.text,
         marginBottom: spacing.xl,
         paddingVertical: spacing.sm,
     },
     sectionLabel: {
         fontSize: typography.fontSize.sm,
         fontWeight: typography.fontWeight.medium,
-        color: colors.textSecondary,
         marginBottom: spacing.sm,
         textTransform: 'uppercase',
         letterSpacing: 1,
@@ -272,27 +363,20 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.sm,
         borderRadius: borderRadius.full,
         borderWidth: 1,
-        backgroundColor: colors.surface,
         marginRight: spacing.sm,
-    },
-    categoryOptionSelected: {
-        backgroundColor: colors.surfaceLight,
     },
     categoryIcon: {
         fontSize: typography.fontSize.md,
         marginRight: spacing.xs,
     },
+    groupIcon: {
+        marginRight: spacing.xs,
+    },
     categoryName: {
         fontSize: typography.fontSize.sm,
-        color: colors.textSecondary,
-    },
-    categoryNameSelected: {
-        color: colors.text,
-        fontWeight: typography.fontWeight.medium,
     },
     contentInput: {
         fontSize: typography.fontSize.md,
-        color: colors.text,
         lineHeight: 24,
         minHeight: 200,
         textAlignVertical: 'top',
@@ -300,7 +384,6 @@ const styles = StyleSheet.create({
     saveButton: {
         fontSize: typography.fontSize.md,
         fontWeight: typography.fontWeight.semibold,
-        color: colors.primary,
         paddingHorizontal: spacing.sm,
     },
     saveButtonDisabled: {
@@ -310,12 +393,11 @@ const styles = StyleSheet.create({
         marginTop: spacing.xxxl,
         padding: spacing.lg,
         borderRadius: borderRadius.md,
-        backgroundColor: colors.surface,
         alignItems: 'center',
     },
     deleteButtonText: {
         fontSize: typography.fontSize.md,
-        color: colors.error,
+        color: '#ef4444',
         fontWeight: typography.fontWeight.medium,
     },
 });

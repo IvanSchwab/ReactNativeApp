@@ -11,7 +11,21 @@
         "noResults": "No se encontraron notas",
         "noResultsSubtitle": "Ninguna nota coincide con \"{query}\"",
         "createNote": "Crear Nota",
-        "all": "Todas"
+        "all": "Todas",
+        "selectNotes": "Seleccionar notas",
+        "selected": "{count} seleccionadas",
+        "delete": "Eliminar",
+        "complete": "Completar",
+        "cancel": "Cancelar",
+        "deleteConfirmTitle": "¿Eliminar {count} notas?",
+        "deleteConfirmMessage": "Esta acción no se puede deshacer.",
+        "showCompleted": "Mostrar completadas",
+        "hideCompleted": "Ocultar completadas",
+        "markAsCompleted": "Marcar como completada",
+        "markAsIncomplete": "Marcar como incompleta",
+        "moveToGroup": "Mover",
+        "selectGroup": "Seleccionar Grupo",
+        "ungrouped": "Sin Grupo"
     },
     "noteEditor": {
         "newNote": "Nueva Nota",
@@ -19,6 +33,8 @@
         "titlePlaceholder": "Título de la nota...",
         "contentPlaceholder": "Escribe tu nota aquí...",
         "category": "Categoría",
+        "group": "Grupo",
+        "noGroup": "Sin Grupo",
         "save": "Guardar",
         "saving": "Guardando...",
         "deleteNote": "Eliminar Nota",
@@ -51,5 +67,27 @@
         "Reminders": "Recordatorios",
         "Meetings": "Reuniones",
         "Personal": "Personal"
+    },
+    "groups": {
+        "title": "Grupos",
+        "allNotes": "Todas las Notas",
+        "newGroup": "Nuevo Grupo",
+        "editGroup": "Editar Grupo",
+        "deleteGroup": "Eliminar Grupo",
+        "groupName": "Nombre del Grupo",
+        "groupNamePlaceholder": "Ingresa el nombre del grupo...",
+        "selectColor": "Seleccionar Color",
+        "selectIcon": "Seleccionar Icono (opcional)",
+        "deleteConfirmTitle": "¿Eliminar Grupo?",
+        "deleteConfirmMessage": "Las notas en este grupo quedarán sin agrupar. Esto no se puede deshacer.",
+        "cancel": "Cancelar",
+        "delete": "Eliminar",
+        "save": "Guardar",
+        "create": "Crear"
+    },
+    "exit": {
+        "title": "¿Salir de la app?",
+        "cancel": "Cancelar",
+        "confirm": "Salir"
     }
 }

@@ -33,6 +33,8 @@ export interface Note {
   content: string;
   /** Associated category ID */
   categoryId: string;
+  /** Optional group ID (null = ungrouped) */
+  groupId?: string | null;
   /** Additional tags for flexible organization */
   tags: string[];
   /** When the note was created */
@@ -45,6 +47,8 @@ export interface Note {
   isPinned: boolean;
   /** Whether the note is archived (hidden from main view) */
   isArchived: boolean;
+  /** Whether the note is marked as completed */
+  isCompleted: boolean;
 }
 
 /**
@@ -66,6 +70,44 @@ export interface Category {
 }
 
 /**
+ * Group/Folder for organizing notes
+ * Independent from categories - a note can have both
+ */
+export interface Group {
+  /** Unique identifier (UUID prefixed with 'grp_') */
+  id: string;
+  /** Display name */
+  name: string;
+  /** Color code (hex) for visual identification */
+  color: string;
+  /** Optional icon (emoji) */
+  icon?: string;
+  /** Display order in drawer */
+  order: number;
+  /** Whether this is a default/system group */
+  isDefault: boolean;
+}
+
+/**
+ * Input for creating a new group
+ */
+export interface CreateGroupInput {
+  name: string;
+  color: string;
+  icon?: string;
+}
+
+/**
+ * Input for updating a group
+ */
+export interface UpdateGroupInput {
+  id: string;
+  name?: string;
+  color?: string;
+  icon?: string;
+}
+
+/**
  * Default category types provided out of the box
  */
 export type DefaultCategoryType =
@@ -83,6 +125,7 @@ export interface CreateNoteInput {
   title: string;
   content: string;
   categoryId: string;
+  groupId?: string | null;
   tags?: string[];
   reminder?: Omit<NoteReminder, 'id' | 'notificationId'>;
   isPinned?: boolean;
@@ -96,10 +139,12 @@ export interface UpdateNoteInput {
   title?: string;
   content?: string;
   categoryId?: string;
+  groupId?: string | null;
   tags?: string[];
   reminder?: Omit<NoteReminder, 'id' | 'notificationId'> | null;
   isPinned?: boolean;
   isArchived?: boolean;
+  isCompleted?: boolean;
 }
 
 /**
@@ -107,10 +152,12 @@ export interface UpdateNoteInput {
  */
 export interface NoteFilters {
   categoryId?: string;
+  groupId?: string | null;
   tags?: string[];
   searchQuery?: string;
   isPinned?: boolean;
   isArchived?: boolean;
+  isCompleted?: boolean;
   hasReminder?: boolean;
   dateRange?: {
     start: Date;

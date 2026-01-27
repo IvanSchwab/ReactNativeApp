@@ -1,6 +1,7 @@
 /**
  * Home Screen
- * Main screen displaying notes in a masonry grid layout with swipeable category navigation
+ * Professional notes grid with multi-select, category navigation, and polished UI
+ * Inspired by Apple Notes and Google Keep
  */
 
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
@@ -16,24 +17,39 @@ import {
     Dimensions,
     Animated,
     PanResponder,
+    Alert,
+    FlatList,
+    Platform,
+    BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 
-import { colors, getColors, spacing, borderRadius, typography, shadows } from '../constants/theme';
-import { Note, Category, RootStackParamList } from '../types';
+import {
+    getColors,
+    spacing,
+    borderRadius,
+    typography,
+    shadows,
+    iconSize,
+    hitSlop,
+    springConfig,
+} from '../constants/theme';
+import { Note, Category, Group, CreateGroupInput, UpdateGroupInput, RootStackParamList } from '../types';
 import { noteStorageService } from '../services/storage';
-import { NoteCard } from '../components';
+import { NoteCard, GroupsDrawer, CreateGroupModal, GroupPicker } from '../components';
 import { useTheme } from '../contexts/ThemeContext';
 import { useI18n } from '../contexts/I18nContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const HORIZONTAL_PADDING = spacing.md;
-const SWIPE_THRESHOLD = 50; // Minimum swipe distance to trigger category change
-const SWIPE_VELOCITY_THRESHOLD = 0.3; // Velocity threshold for quick swipes
+const HORIZONTAL_PADDING = spacing.lg;
+const SWIPE_THRESHOLD = 50;
+const SWIPE_VELOCITY_THRESHOLD = 0.3;
 
 interface CategoryTab {
     id: string | null;
@@ -61,9 +77,35 @@ export default function HomeScreen() {
     const [categoryTabs, setCategoryTabs] = useState<CategoryTab[]>([]);
     const [activeTabIndex, setActiveTabIndex] = useState(0);
 
+    // Multi-select state
+    const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+    const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(new Set());
+
+    // Completed filter state
+    const [showCompleted, setShowCompleted] = useState(true);
+
+    // Groups state
+    const [groups, setGroups] = useState<Group[]>([]);
+    const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+    const [isGroupsDrawerVisible, setIsGroupsDrawerVisible] = useState(false);
+    const [isCreateGroupModalVisible, setIsCreateGroupModalVisible] = useState(false);
+    const [isGroupPickerVisible, setIsGroupPickerVisible] = useState(false);
+    const [editingGroup, setEditingGroup] = useState<Group | null>(null);
+    const [groupNoteCounts, setGroupNoteCounts] = useState<Map<string, number>>(new Map());
+
     // Animation values
     const translateX = useRef(new Animated.Value(0)).current;
     const opacity = useRef(new Animated.Value(1)).current;
+    const multiSelectBarAnim = useRef(new Animated.Value(0)).current;
+
+    // Animate multi-select bar
+    useEffect(() => {
+        Animated.spring(multiSelectBarAnim, {
+            toValue: isMultiSelectMode ? 1 : 0,
+            useNativeDriver: true,
+            ...springConfig.snappy,
+        }).start();
+    }, [isMultiSelectMode, multiSelectBarAnim]);
 
     // Get current tab index based on selectedCategory
     const getCurrentTabIndex = useCallback(() => {
@@ -80,7 +122,6 @@ export default function HomeScreen() {
             setActiveTabIndex(index);
 
             if (animated) {
-                // Fade out, change category, fade in
                 Animated.sequence([
                     Animated.timing(opacity, {
                         toValue: 0.5,
@@ -97,8 +138,6 @@ export default function HomeScreen() {
 
             setSelectedCategory(newCategory);
 
-            // Scroll tabs to make active tab visible
-            // Approximate tab width for scrolling
             const tabWidth = 100;
             const scrollPosition = Math.max(0, index * tabWidth - SCREEN_WIDTH / 3);
             tabScrollRef.current?.scrollTo({ x: scrollPosition, animated: true });
@@ -112,15 +151,11 @@ export default function HomeScreen() {
             PanResponder.create({
                 onStartShouldSetPanResponder: () => false,
                 onMoveShouldSetPanResponder: (_, gestureState) => {
-                    // Only capture horizontal swipes that are more horizontal than vertical
                     const { dx, dy } = gestureState;
                     return Math.abs(dx) > Math.abs(dy) * 1.5 && Math.abs(dx) > 10;
                 },
-                onPanResponderGrant: () => {
-                    // Optional: Add visual feedback when swipe starts
-                },
+                onPanResponderGrant: () => { },
                 onPanResponderMove: (_, gestureState) => {
-                    // Add subtle parallax effect during swipe
                     const clampedDx = Math.max(-50, Math.min(50, gestureState.dx * 0.3));
                     translateX.setValue(clampedDx);
                 },
@@ -128,31 +163,26 @@ export default function HomeScreen() {
                     const { dx, vx } = gestureState;
                     const currentIndex = getCurrentTabIndex();
 
-                    // Check if swipe was significant enough
                     const swipedRight = dx > SWIPE_THRESHOLD || vx > SWIPE_VELOCITY_THRESHOLD;
                     const swipedLeft = dx < -SWIPE_THRESHOLD || vx < -SWIPE_VELOCITY_THRESHOLD;
 
-                    // Reset translate animation
                     Animated.spring(translateX, {
                         toValue: 0,
                         useNativeDriver: true,
-                        friction: 8,
+                        ...springConfig.bouncy,
                     }).start();
 
                     if (swipedLeft && currentIndex < categoryTabs.length - 1) {
-                        // Swipe left = next category
                         navigateToCategory(currentIndex + 1);
                     } else if (swipedRight && currentIndex > 0) {
-                        // Swipe right = previous category
                         navigateToCategory(currentIndex - 1);
                     }
                 },
                 onPanResponderTerminate: () => {
-                    // Reset if gesture is interrupted
                     Animated.spring(translateX, {
                         toValue: 0,
                         useNativeDriver: true,
-                        friction: 8,
+                        ...springConfig.bouncy,
                     }).start();
                 },
             }),
@@ -161,20 +191,32 @@ export default function HomeScreen() {
 
     const loadData = useCallback(async () => {
         try {
-            const [loadedNotes, loadedCategories] = await Promise.all([
+            const [loadedNotes, loadedCategories, loadedGroups] = await Promise.all([
                 noteStorageService.getNotes({ isArchived: false }),
                 noteStorageService.getAllCategories(),
+                noteStorageService.getAllGroups(),
             ]);
 
             setAllNotes(loadedNotes);
             setCategories(loadedCategories);
+            setGroups(loadedGroups);
 
-            // Build category tabs with counts
+            // Calculate category counts
             const noteCounts = new Map<string, number>();
             loadedNotes.forEach((note) => {
                 const count = noteCounts.get(note.categoryId) ?? 0;
                 noteCounts.set(note.categoryId, count + 1);
             });
+
+            // Calculate group counts
+            const groupCounts = new Map<string, number>();
+            loadedNotes.forEach((note) => {
+                if (note.groupId) {
+                    const count = groupCounts.get(note.groupId) ?? 0;
+                    groupCounts.set(note.groupId, count + 1);
+                }
+            });
+            setGroupNoteCounts(groupCounts);
 
             const tabs: CategoryTab[] = [
                 {
@@ -194,29 +236,33 @@ export default function HomeScreen() {
             ];
             setCategoryTabs(tabs);
 
-            // Filter notes
-            filterNotes(loadedNotes, selectedCategory, searchQuery);
+            filterNotes(loadedNotes, selectedCategory, searchQuery, showCompleted, selectedGroupId);
         } catch (error) {
             console.error('Failed to load data:', error);
         } finally {
             setIsLoading(false);
             setIsRefreshing(false);
         }
-    }, [selectedCategory, searchQuery, t, themeColors.primary]);
+    }, [selectedCategory, searchQuery, showCompleted, selectedGroupId, t, themeColors.primary]);
 
     const filterNotes = (
         allNotesData: Note[],
         categoryId: string | null,
-        query: string
+        query: string,
+        includeCompleted: boolean,
+        groupId: string | null = null
     ) => {
         let filtered = allNotesData;
 
-        // Filter by category
+        // Filter by group
+        if (groupId !== null) {
+            filtered = filtered.filter((note) => note.groupId === groupId);
+        }
+
         if (categoryId) {
             filtered = filtered.filter((note) => note.categoryId === categoryId);
         }
 
-        // Filter by search query
         if (query.trim()) {
             const lowerQuery = query.toLowerCase();
             filtered = filtered.filter(
@@ -226,29 +272,76 @@ export default function HomeScreen() {
             );
         }
 
+        if (!includeCompleted) {
+            filtered = filtered.filter((note) => !note.isCompleted);
+        }
+
+        // Sort: pinned first, then non-completed, then completed
+        filtered = [...filtered].sort((a, b) => {
+            if (a.isPinned && !b.isPinned) return -1;
+            if (!a.isPinned && b.isPinned) return 1;
+            if (!a.isCompleted && b.isCompleted) return -1;
+            if (a.isCompleted && !b.isCompleted) return 1;
+            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        });
+
         setNotes(filtered);
     };
 
-    // Reload data when screen comes into focus
     useFocusEffect(
         useCallback(() => {
             loadData();
+            setIsMultiSelectMode(false);
+            setSelectedNoteIds(new Set());
         }, [loadData])
     );
 
-    // Filter when category or search changes
     useEffect(() => {
         if (!isLoading && allNotes.length >= 0) {
-            filterNotes(allNotes, selectedCategory, searchQuery);
+            filterNotes(allNotes, selectedCategory, searchQuery, showCompleted, selectedGroupId);
         }
-    }, [selectedCategory, searchQuery, allNotes, isLoading]);
+    }, [selectedCategory, searchQuery, allNotes, isLoading, showCompleted, selectedGroupId]);
 
-    // Update active tab index when tabs are loaded
     useEffect(() => {
         if (categoryTabs.length > 0) {
             setActiveTabIndex(getCurrentTabIndex());
         }
     }, [categoryTabs, getCurrentTabIndex]);
+
+    // Handle Android back button
+    useEffect(() => {
+        if (Platform.OS !== 'android') return;
+
+        const backAction = () => {
+            if (isMultiSelectMode) {
+                // Exit multi-select mode on first back press
+                setIsMultiSelectMode(false);
+                setSelectedNoteIds(new Set());
+                return true; // Prevent default behavior
+            }
+
+            // Show exit confirmation dialog
+            Alert.alert(
+                t('exit.title'),
+                '',
+                [
+                    {
+                        text: t('exit.cancel'),
+                        style: 'cancel',
+                    },
+                    {
+                        text: t('exit.confirm'),
+                        onPress: () => BackHandler.exitApp(),
+                    },
+                ]
+            );
+            return true; // Prevent default behavior
+        };
+
+        const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
+
+        return () => backHandler.remove();
+    }, [isMultiSelectMode, t]);
 
     const handleRefresh = () => {
         setIsRefreshing(true);
@@ -257,14 +350,31 @@ export default function HomeScreen() {
     };
 
     const handleNotePress = (noteId: string) => {
-        navigation.navigate('NoteEditor', { noteId });
+        if (isMultiSelectMode) {
+            toggleNoteSelection(noteId);
+        } else {
+            navigation.navigate('NoteEditor', { noteId });
+        }
     };
+
+    const handleNoteLongPress = useCallback((noteId: string) => {
+        // Only enter multi-select mode if not already in it
+        if (!isMultiSelectMode) {
+            // Haptic feedback for long-press
+            if (Platform.OS !== 'web') {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+            // Enter multi-select mode and select the long-pressed note
+            setIsMultiSelectMode(true);
+            setSelectedNoteIds(new Set([noteId]));
+        }
+    }, [isMultiSelectMode]);
 
     const handleAddNote = () => {
         navigation.navigate('NoteEditor', {});
     };
 
-    const handleTabPress = (tabId: string | null, index: number) => {
+    const handleTabPress = (_tabId: string | null, index: number) => {
         navigateToCategory(index);
     };
 
@@ -272,28 +382,223 @@ export default function HomeScreen() {
         return categories.find((c) => c.id === id);
     };
 
-    /**
-     * Split notes into two columns for masonry layout
-     */
-    const getMasonryColumns = (): [Note[], Note[]] => {
-        const leftColumn: Note[] = [];
-        const rightColumn: Note[] = [];
+    // Multi-select functions
+    const toggleMultiSelectMode = () => {
+        if (Platform.OS !== 'web') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        }
+        if (isMultiSelectMode) {
+            setIsMultiSelectMode(false);
+            setSelectedNoteIds(new Set());
+        } else {
+            setIsMultiSelectMode(true);
+        }
+    };
 
-        notes.forEach((note, index) => {
-            if (index % 2 === 0) {
-                leftColumn.push(note);
+    const toggleNoteSelection = (noteId: string) => {
+        setSelectedNoteIds((prev) => {
+            const newSet = new Set(prev);
+            if (newSet.has(noteId)) {
+                newSet.delete(noteId);
             } else {
-                rightColumn.push(note);
+                newSet.add(noteId);
             }
+            return newSet;
         });
+    };
 
-        return [leftColumn, rightColumn];
+    const handleToggleComplete = async (noteId: string) => {
+        await noteStorageService.toggleCompleted(noteId);
+        noteStorageService.clearCache();
+        loadData();
+    };
+
+    const handleBulkDelete = () => {
+        const count = selectedNoteIds.size;
+        if (count === 0) return;
+
+        if (Platform.OS !== 'web') {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        }
+
+        Alert.alert(
+            t('home.deleteConfirmTitle', { count: String(count) }),
+            t('home.deleteConfirmMessage'),
+            [
+                {
+                    text: t('home.cancel'),
+                    style: 'cancel',
+                },
+                {
+                    text: t('home.delete'),
+                    style: 'destructive',
+                    onPress: async () => {
+                        if (Platform.OS !== 'web') {
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                        }
+                        await noteStorageService.deleteNotes(Array.from(selectedNoteIds));
+                        setIsMultiSelectMode(false);
+                        setSelectedNoteIds(new Set());
+                        noteStorageService.clearCache();
+                        loadData();
+                    },
+                },
+            ]
+        );
+    };
+
+    const handleBulkComplete = async () => {
+        if (selectedNoteIds.size === 0) return;
+
+        if (Platform.OS !== 'web') {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+
+        await noteStorageService.markNotesAsCompleted(Array.from(selectedNoteIds));
+        setIsMultiSelectMode(false);
+        setSelectedNoteIds(new Set());
+        noteStorageService.clearCache();
+        loadData();
+    };
+
+    const toggleShowCompleted = () => {
+        setShowCompleted((prev) => !prev);
+    };
+
+    // Group handlers
+    const handleOpenGroupsDrawer = () => {
+        if (Platform.OS !== 'web') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }
+        setIsGroupsDrawerVisible(true);
+    };
+
+    const handleCloseGroupsDrawer = () => {
+        setIsGroupsDrawerVisible(false);
+    };
+
+    const handleSelectGroup = (groupId: string | null) => {
+        setSelectedGroupId(groupId);
+    };
+
+    const handleOpenCreateGroupModal = () => {
+        setEditingGroup(null);
+        setIsCreateGroupModalVisible(true);
+        setIsGroupsDrawerVisible(false);
+    };
+
+    const handleEditGroup = (group: Group) => {
+        setEditingGroup(group);
+        setIsCreateGroupModalVisible(true);
+        setIsGroupsDrawerVisible(false);
+    };
+
+    const handleSaveGroup = async (input: CreateGroupInput | UpdateGroupInput) => {
+        if ('id' in input) {
+            // Update existing group
+            await noteStorageService.updateGroup(input);
+        } else {
+            // Create new group
+            await noteStorageService.createGroup(input);
+        }
+        noteStorageService.clearCache();
+        loadData();
+    };
+
+    const handleDeleteGroup = async (groupId: string) => {
+        await noteStorageService.deleteGroup(groupId);
+        // If deleted group was selected, clear the filter
+        if (selectedGroupId === groupId) {
+            setSelectedGroupId(null);
+        }
+        noteStorageService.clearCache();
+        loadData();
+    };
+
+    const handleClearGroupFilter = () => {
+        if (Platform.OS !== 'web') {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }
+        setSelectedGroupId(null);
+    };
+
+    const handleMoveToGroup = () => {
+        if (selectedNoteIds.size === 0) return;
+        setIsGroupPickerVisible(true);
+    };
+
+    const handleMoveNotesToGroup = async (groupId: string | null) => {
+        if (selectedNoteIds.size === 0) return;
+
+        if (Platform.OS !== 'web') {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+
+        await noteStorageService.moveNotesToGroup(Array.from(selectedNoteIds), groupId);
+        setIsMultiSelectMode(false);
+        setSelectedNoteIds(new Set());
+        noteStorageService.clearCache();
+        loadData();
+    };
+
+    // Get group by id helper
+    const getGroupById = (id: string | null | undefined): Group | undefined => {
+        if (!id) return undefined;
+        return groups.find((g) => g.id === id);
+    };
+
+    // Render notes grid
+    const renderNotesGrid = () => {
+        return (
+            <FlatList
+                data={notes}
+                keyExtractor={(item) => item.id}
+                numColumns={2}
+                columnWrapperStyle={styles.gridRow}
+                contentContainerStyle={[
+                    styles.gridContent,
+                    { paddingBottom: isMultiSelectMode ? 140 : 100 },
+                    notes.length === 0 && styles.scrollContentEmpty,
+                ]}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={handleRefresh}
+                        tintColor={themeColors.primary}
+                        colors={[themeColors.primary]}
+                    />
+                }
+                showsVerticalScrollIndicator={false}
+                ListEmptyComponent={renderEmptyState()}
+                renderItem={({ item, index }) => (
+                    <View style={styles.gridItem}>
+                        <NoteCard
+                            note={item}
+                            category={getCategoryById(item.categoryId)}
+                            group={getGroupById(item.groupId)}
+                            onPress={() => handleNotePress(item.id)}
+                            onLongPress={() => handleNoteLongPress(item.id)}
+                            onToggleComplete={() => handleToggleComplete(item.id)}
+                            onToggleSelect={() => toggleNoteSelection(item.id)}
+                            index={index}
+                            isMultiSelectMode={isMultiSelectMode}
+                            isSelected={selectedNoteIds.has(item.id)}
+                        />
+                    </View>
+                )}
+            />
+        );
     };
 
     const renderSearchBar = () => (
         <View style={styles.searchContainer}>
-            <View style={[styles.searchBar, { backgroundColor: themeColors.surface }]}>
-                <Text style={styles.searchIcon}>🔍</Text>
+            <View style={[styles.searchBar, { backgroundColor: themeColors.surface }, shadows.sm]}>
+                <Ionicons
+                    name="search"
+                    size={iconSize.md}
+                    color={themeColors.textTertiary}
+                    style={styles.searchIcon}
+                />
                 <TextInput
                     style={[styles.searchInput, { color: themeColors.text }]}
                     placeholder={t('home.searchPlaceholder')}
@@ -303,8 +608,16 @@ export default function HomeScreen() {
                     returnKeyType="search"
                 />
                 {searchQuery.length > 0 && (
-                    <TouchableOpacity onPress={() => setSearchQuery('')}>
-                        <Text style={[styles.clearIcon, { color: themeColors.textTertiary }]}>✕</Text>
+                    <TouchableOpacity
+                        onPress={() => setSearchQuery('')}
+                        hitSlop={hitSlop.sm}
+                        style={styles.clearButton}
+                    >
+                        <Ionicons
+                            name="close-circle"
+                            size={iconSize.md}
+                            color={themeColors.textTertiary}
+                        />
                     </TouchableOpacity>
                 )}
             </View>
@@ -345,12 +658,14 @@ export default function HomeScreen() {
                                         <View
                                             style={[
                                                 styles.tabBadge,
+                                                { backgroundColor: themeColors.surfaceLight },
                                                 isActive && { backgroundColor: tab.color },
                                             ]}
                                         >
                                             <Text
                                                 style={[
                                                     styles.tabBadgeText,
+                                                    { color: themeColors.textSecondary },
                                                     isActive && { color: '#fff' },
                                                 ]}
                                             >
@@ -359,7 +674,6 @@ export default function HomeScreen() {
                                         </View>
                                     )}
                                 </View>
-                                {/* Active indicator */}
                                 <View
                                     style={[
                                         styles.tabIndicator,
@@ -370,15 +684,19 @@ export default function HomeScreen() {
                         );
                     })}
                 </ScrollView>
-
-
             </View>
         );
     };
 
     const renderEmptyState = () => (
         <View style={styles.emptyState}>
-            <Text style={styles.emptyStateIcon}>📝</Text>
+            <View style={[styles.emptyIconContainer, { backgroundColor: themeColors.surfaceLight }]}>
+                <Ionicons
+                    name="document-text-outline"
+                    size={iconSize.huge}
+                    color={themeColors.textTertiary}
+                />
+            </View>
             <Text style={[styles.emptyStateTitle, { color: themeColors.text }]}>
                 {searchQuery ? t('home.noResults') : t('home.emptyTitle')}
             </Text>
@@ -388,52 +706,139 @@ export default function HomeScreen() {
                     : t('home.emptySubtitle')}
             </Text>
             {!searchQuery && (
-                <TouchableOpacity style={[styles.emptyStateButton, { backgroundColor: themeColors.primary }]} onPress={handleAddNote}>
-                    <Text style={[styles.emptyStateButtonText, { color: themeColors.textInverse }]}>{t('home.createNote')}</Text>
+                <TouchableOpacity
+                    style={[styles.emptyStateButton, { backgroundColor: themeColors.primary }]}
+                    onPress={handleAddNote}
+                    activeOpacity={0.8}
+                >
+                    <Ionicons name="add" size={iconSize.md} color="#fff" />
+                    <Text style={styles.emptyStateButtonText}>{t('home.createNote')}</Text>
                 </TouchableOpacity>
             )}
         </View>
     );
 
-    const renderMasonryGrid = () => {
-        const [leftColumn, rightColumn] = getMasonryColumns();
+    const renderMultiSelectBar = () => {
+        const selectedCount = selectedNoteIds.size;
+        const bottomPadding = Math.max(insets.bottom, spacing.md);
+        const isDisabled = selectedCount === 0;
 
         return (
-            <View style={styles.masonryContainer}>
-                {/* Left Column */}
-                <View style={styles.column}>
-                    {leftColumn.map((note, index) => (
-                        <NoteCard
-                            key={note.id}
-                            note={note}
-                            category={getCategoryById(note.categoryId)}
-                            onPress={() => handleNotePress(note.id)}
-                            index={index * 2}
-                        />
-                    ))}
-                </View>
+            <Animated.View
+                style={[
+                    styles.multiSelectBar,
+                    {
+                        backgroundColor: themeColors.surface,
+                        paddingBottom: bottomPadding,
+                        transform: [
+                            {
+                                translateY: multiSelectBarAnim.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [150, 0],
+                                }),
+                            },
+                        ],
+                    },
+                    shadows.xl,
+                ]}
+            >
+                {/* Compact row layout */}
+                <View style={styles.multiSelectRow}>
+                    {/* Left: Selected count badge */}
+                    <View style={[styles.selectedBadge, { backgroundColor: themeColors.primary }]}>
+                        <Text style={styles.selectedBadgeText}>{selectedCount}</Text>
+                    </View>
 
-                {/* Right Column */}
-                <View style={styles.column}>
-                    {rightColumn.map((note, index) => (
-                        <NoteCard
-                            key={note.id}
-                            note={note}
-                            category={getCategoryById(note.categoryId)}
-                            onPress={() => handleNotePress(note.id)}
-                            index={index * 2 + 1}
-                        />
-                    ))}
+                    {/* Right: Action buttons - icons only for compact layout */}
+                    <View style={styles.actionButtonsRow}>
+                        {/* Move to group */}
+                        <TouchableOpacity
+                            style={[
+                                styles.actionIconButton,
+                                isDisabled && styles.actionIconButtonDisabled,
+                            ]}
+                            onPress={handleMoveToGroup}
+                            disabled={isDisabled}
+                            activeOpacity={0.7}
+                            hitSlop={hitSlop.sm}
+                        >
+                            <Ionicons
+                                name="folder-open-outline"
+                                size={iconSize.lg}
+                                color={isDisabled ? themeColors.textTertiary : themeColors.primary}
+                            />
+                        </TouchableOpacity>
+
+                        {/* Complete */}
+                        <TouchableOpacity
+                            style={[
+                                styles.actionIconButton,
+                                isDisabled && styles.actionIconButtonDisabled,
+                            ]}
+                            onPress={handleBulkComplete}
+                            disabled={isDisabled}
+                            activeOpacity={0.7}
+                            hitSlop={hitSlop.sm}
+                        >
+                            <Ionicons
+                                name="checkmark-circle-outline"
+                                size={iconSize.lg}
+                                color={isDisabled ? themeColors.textTertiary : themeColors.success}
+                            />
+                        </TouchableOpacity>
+
+                        {/* Delete */}
+                        <TouchableOpacity
+                            style={[
+                                styles.actionIconButton,
+                                isDisabled && styles.actionIconButtonDisabled,
+                            ]}
+                            onPress={handleBulkDelete}
+                            disabled={isDisabled}
+                            activeOpacity={0.7}
+                            hitSlop={hitSlop.sm}
+                        >
+                            <Ionicons
+                                name="trash-outline"
+                                size={iconSize.lg}
+                                color={isDisabled ? themeColors.textTertiary : themeColors.error}
+                            />
+                        </TouchableOpacity>
+                    </View>
                 </View>
-            </View>
+            </Animated.View>
         );
     };
+
+    const renderFilterBar = () => (
+        <View style={styles.filterBar}>
+            <TouchableOpacity
+                style={[
+                    styles.filterButton,
+                    { backgroundColor: themeColors.surfaceLight },
+                ]}
+                onPress={toggleShowCompleted}
+                activeOpacity={0.7}
+            >
+                <Ionicons
+                    name={showCompleted ? 'eye-outline' : 'eye-off-outline'}
+                    size={iconSize.sm}
+                    color={themeColors.textSecondary}
+                />
+                <Text style={[styles.filterButtonText, { color: themeColors.textSecondary }]}>
+                    {showCompleted ? t('home.hideCompleted') : t('home.showCompleted')}
+                </Text>
+            </TouchableOpacity>
+        </View>
+    );
 
     if (isLoading) {
         return (
             <View style={[styles.container, { backgroundColor: themeColors.background }, styles.centered]}>
                 <ActivityIndicator size="large" color={themeColors.primary} />
-                <Text style={[styles.loadingText, { color: themeColors.textSecondary }]}>{t('home.loading')}</Text>
+                <Text style={[styles.loadingText, { color: themeColors.textSecondary }]}>
+                    {t('home.loading')}
+                </Text>
             </View>
         );
     }
@@ -446,23 +851,99 @@ export default function HomeScreen() {
         <View style={[styles.container, { backgroundColor: themeColors.background, paddingTop: insets.top }]}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={[styles.headerTitle, { color: themeColors.text }]}>{t('home.title')}</Text>
-                <TouchableOpacity
-                    style={styles.settingsButton}
-                    onPress={handleSettingsPress}
-                    activeOpacity={0.7}
-                >
-                    <Text style={styles.settingsIcon}>⚙️</Text>
-                </TouchableOpacity>
+                {isMultiSelectMode ? (
+                    <>
+                        <TouchableOpacity
+                            style={styles.headerButton}
+                            onPress={toggleMultiSelectMode}
+                            hitSlop={hitSlop.md}
+                        >
+                            <Text style={[styles.cancelButtonText, { color: themeColors.primary }]}>
+                                {t('home.cancel')}
+                            </Text>
+                        </TouchableOpacity>
+                        <Text style={[styles.headerTitleSmall, { color: themeColors.text }]}>
+                            {t('home.selected', { count: String(selectedNoteIds.size) })}
+                        </Text>
+                        <View style={styles.headerSpacer} />
+                    </>
+                ) : (
+                    <>
+                        <View style={styles.headerLeft}>
+                            <TouchableOpacity
+                                style={[styles.iconButton, { backgroundColor: themeColors.surfaceLight }]}
+                                onPress={handleOpenGroupsDrawer}
+                                activeOpacity={0.7}
+                                hitSlop={hitSlop.sm}
+                            >
+                                <Ionicons
+                                    name="folder-outline"
+                                    size={iconSize.lg}
+                                    color={selectedGroupId ? themeColors.primary : themeColors.textSecondary}
+                                />
+                            </TouchableOpacity>
+                        </View>
+                        <Text style={[styles.headerTitle, { color: themeColors.text }]}>
+                            {t('home.title')}
+                        </Text>
+                        <View style={styles.headerButtons}>
+                            <TouchableOpacity
+                                style={[styles.iconButton, { backgroundColor: themeColors.surfaceLight }]}
+                                onPress={toggleMultiSelectMode}
+                                activeOpacity={0.7}
+                                hitSlop={hitSlop.sm}
+                            >
+                                <Ionicons
+                                    name="checkmark-done-outline"
+                                    size={iconSize.lg}
+                                    color={themeColors.textSecondary}
+                                />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.iconButton, { backgroundColor: themeColors.surfaceLight }]}
+                                onPress={handleSettingsPress}
+                                activeOpacity={0.7}
+                                hitSlop={hitSlop.sm}
+                            >
+                                <Ionicons
+                                    name="settings-outline"
+                                    size={iconSize.lg}
+                                    color={themeColors.textSecondary}
+                                />
+                            </TouchableOpacity>
+                        </View>
+                    </>
+                )}
             </View>
 
             {/* Search Bar */}
-            {renderSearchBar()}
+            {!isMultiSelectMode && renderSearchBar()}
+
+            {/* Filter Bar */}
+            {!isMultiSelectMode && renderFilterBar()}
+
+            {/* Group Filter Badge */}
+            {!isMultiSelectMode && selectedGroupId && (
+                <View style={styles.groupFilterContainer}>
+                    <View style={[styles.groupFilterBadge, { backgroundColor: themeColors.surfaceLight }]}>
+                        <Ionicons name="folder" size={iconSize.sm} color={themeColors.primary} />
+                        <Text style={[styles.groupFilterText, { color: themeColors.primary }]} numberOfLines={1}>
+                            {getGroupById(selectedGroupId)?.name}
+                        </Text>
+                        <TouchableOpacity
+                            onPress={handleClearGroupFilter}
+                            hitSlop={hitSlop.sm}
+                        >
+                            <Ionicons name="close-circle" size={iconSize.md} color={themeColors.textSecondary} />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            )}
 
             {/* Category Tabs */}
-            {renderCategoryTabs()}
+            {!isMultiSelectMode && renderCategoryTabs()}
 
-            {/* Notes Grid with Swipe Gesture */}
+            {/* Notes Grid */}
             <Animated.View
                 style={[
                     styles.contentContainer,
@@ -471,36 +952,62 @@ export default function HomeScreen() {
                         transform: [{ translateX: translateX }],
                     },
                 ]}
-                {...panResponder.panHandlers}
+                {...(isMultiSelectMode || isGroupsDrawerVisible ? {} : panResponder.panHandlers)}
             >
-                <ScrollView
-                    style={styles.scrollView}
-                    contentContainerStyle={[
-                        styles.scrollContent,
-                        notes.length === 0 && styles.scrollContentEmpty,
-                    ]}
-                    refreshControl={
-                        <RefreshControl
-                            refreshing={isRefreshing}
-                            onRefresh={handleRefresh}
-                            tintColor={themeColors.primary}
-                            colors={[themeColors.primary]}
-                        />
-                    }
-                    showsVerticalScrollIndicator={false}
-                >
-                    {notes.length > 0 ? renderMasonryGrid() : renderEmptyState()}
-                </ScrollView>
+                {renderNotesGrid()}
             </Animated.View>
 
+            {/* Multi-select action bar */}
+            {isMultiSelectMode && renderMultiSelectBar()}
+
             {/* FAB */}
-            <TouchableOpacity
-                style={[styles.fab, { backgroundColor: themeColors.primary, bottom: insets.bottom + 24 }]}
-                onPress={handleAddNote}
-                activeOpacity={0.85}
-            >
-                <Text style={[styles.fabIcon, { color: themeColors.textInverse }]}>+</Text>
-            </TouchableOpacity>
+            {!isMultiSelectMode && (
+                <TouchableOpacity
+                    style={[
+                        styles.fab,
+                        { backgroundColor: themeColors.primary },
+                        { bottom: insets.bottom + spacing.xxl },
+                        shadows.lg,
+                    ]}
+                    onPress={handleAddNote}
+                    activeOpacity={0.85}
+                >
+                    <Ionicons name="add" size={iconSize.xxl} color="#fff" />
+                </TouchableOpacity>
+            )}
+
+            {/* Groups Drawer */}
+            <GroupsDrawer
+                visible={isGroupsDrawerVisible}
+                groups={groups}
+                selectedGroupId={selectedGroupId}
+                noteCounts={groupNoteCounts}
+                totalNotes={allNotes.length}
+                onClose={handleCloseGroupsDrawer}
+                onSelectGroup={handleSelectGroup}
+                onCreateGroup={handleOpenCreateGroupModal}
+                onEditGroup={handleEditGroup}
+            />
+
+            {/* Create/Edit Group Modal */}
+            <CreateGroupModal
+                visible={isCreateGroupModalVisible}
+                editingGroup={editingGroup}
+                onClose={() => {
+                    setIsCreateGroupModalVisible(false);
+                    setEditingGroup(null);
+                }}
+                onSave={handleSaveGroup}
+                onDelete={editingGroup ? () => handleDeleteGroup(editingGroup.id) : undefined}
+            />
+
+            {/* Group Picker for Multi-Select */}
+            <GroupPicker
+                visible={isGroupPickerVisible}
+                groups={groups}
+                onClose={() => setIsGroupPickerVisible(false)}
+                onSelectGroup={handleMoveNotesToGroup}
+            />
         </View>
     );
 }
@@ -508,16 +1015,15 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: colors.background,
     },
     centered: {
         justifyContent: 'center',
         alignItems: 'center',
     },
     loadingText: {
-        marginTop: spacing.md,
-        color: colors.textSecondary,
+        marginTop: spacing.lg,
         fontSize: typography.fontSize.md,
+        fontWeight: typography.fontWeight.medium,
     },
 
     // Header
@@ -527,57 +1033,117 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         paddingHorizontal: HORIZONTAL_PADDING,
         paddingTop: spacing.lg,
-        paddingBottom: spacing.sm,
+        paddingBottom: spacing.md,
+        minHeight: 56,
     },
     headerTitle: {
         fontSize: typography.fontSize.title,
         fontWeight: typography.fontWeight.bold,
-        color: colors.text,
+        letterSpacing: typography.letterSpacing.tight,
     },
-    settingsButton: {
-        padding: spacing.sm,
-    },
-    settingsIcon: {
+    headerTitleSmall: {
         fontSize: typography.fontSize.xl,
+        fontWeight: typography.fontWeight.semibold,
+    },
+    headerButtons: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.sm,
+    },
+    headerLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    headerButton: {
+        paddingVertical: spacing.sm,
+        paddingHorizontal: spacing.xs,
+    },
+    iconButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    cancelButtonText: {
+        fontSize: typography.fontSize.md,
+        fontWeight: typography.fontWeight.medium,
+    },
+    headerSpacer: {
+        width: 60,
     },
 
     // Search
     searchContainer: {
         paddingHorizontal: HORIZONTAL_PADDING,
-        paddingVertical: spacing.sm,
+        paddingBottom: spacing.md,
     },
     searchBar: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: colors.surface,
-        borderRadius: borderRadius.lg,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        ...shadows.sm,
+        borderRadius: borderRadius.xl,
+        paddingHorizontal: spacing.lg,
+        height: 48,
     },
     searchIcon: {
-        fontSize: typography.fontSize.md,
         marginRight: spacing.sm,
     },
     searchInput: {
         flex: 1,
         fontSize: typography.fontSize.md,
-        color: colors.text,
-        paddingVertical: spacing.xs,
+        paddingVertical: spacing.sm,
     },
-    clearIcon: {
-        fontSize: typography.fontSize.md,
-        color: colors.textTertiary,
+    clearButton: {
         padding: spacing.xs,
+    },
+
+    // Filter Bar
+    filterBar: {
+        paddingHorizontal: HORIZONTAL_PADDING,
+        paddingBottom: spacing.md,
+    },
+    filterButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
+        borderRadius: borderRadius.full,
+        gap: spacing.xs,
+    },
+    filterButtonText: {
+        fontSize: typography.fontSize.sm,
+        fontWeight: typography.fontWeight.medium,
+    },
+
+    // Group Filter Badge
+    groupFilterContainer: {
+        paddingHorizontal: HORIZONTAL_PADDING,
+        paddingBottom: spacing.sm,
+    },
+    groupFilterBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        paddingLeft: spacing.md,
+        paddingRight: spacing.sm,
+        paddingVertical: spacing.sm,
+        borderRadius: borderRadius.full,
+        gap: spacing.xs,
+    },
+    groupFilterText: {
+        fontSize: typography.fontSize.sm,
+        fontWeight: typography.fontWeight.medium,
+        maxWidth: 150,
     },
 
     // Category Tabs
     tabsContainer: {
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        borderBottomWidth: StyleSheet.hairlineWidth,
     },
     tabsContent: {
         paddingHorizontal: HORIZONTAL_PADDING,
+        paddingBottom: spacing.xs,
     },
     tab: {
         paddingVertical: spacing.md,
@@ -595,22 +1161,19 @@ const styles = StyleSheet.create({
     tabText: {
         fontSize: typography.fontSize.sm,
         fontWeight: typography.fontWeight.medium,
-        color: colors.textSecondary,
     },
     tabTextActive: {
         fontWeight: typography.fontWeight.bold,
     },
     tabBadge: {
-        backgroundColor: colors.surfaceLight,
         paddingHorizontal: spacing.sm,
-        paddingVertical: 2,
+        paddingVertical: spacing.xxs,
         borderRadius: borderRadius.full,
         marginLeft: spacing.xxs,
     },
     tabBadgeText: {
         fontSize: typography.fontSize.xxs,
         fontWeight: typography.fontWeight.semibold,
-        color: colors.textSecondary,
     },
     tabIndicator: {
         position: 'absolute',
@@ -621,38 +1184,24 @@ const styles = StyleSheet.create({
         borderRadius: 2,
         backgroundColor: 'transparent',
     },
-    swipeHintContainer: {
-        alignItems: 'center',
-        paddingVertical: spacing.xs,
-    },
-    swipeHint: {
-        fontSize: typography.fontSize.xxs,
-        color: colors.textTertiary,
-        letterSpacing: 1,
-    },
 
-    // Content with swipe
+    // Content
     contentContainer: {
         flex: 1,
     },
 
-    // Scroll & Grid
-    scrollView: {
-        flex: 1,
-    },
-    scrollContent: {
+    // Grid
+    gridContent: {
         paddingHorizontal: HORIZONTAL_PADDING - spacing.xs,
         paddingTop: spacing.md,
-        paddingBottom: 120,
     },
-    scrollContentEmpty: {
-        flex: 1,
-    },
-    masonryContainer: {
-        flexDirection: 'row',
+    gridRow: {
         justifyContent: 'space-between',
     },
-    column: {
+    gridItem: {
+        width: (SCREEN_WIDTH - HORIZONTAL_PADDING * 2) / 2,
+    },
+    scrollContentEmpty: {
         flex: 1,
     },
 
@@ -662,54 +1211,95 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: spacing.xxl,
+        paddingTop: spacing.huge,
     },
-    emptyStateIcon: {
-        fontSize: 72,
-        marginBottom: spacing.lg,
+    emptyIconContainer: {
+        width: 96,
+        height: 96,
+        borderRadius: 48,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: spacing.xxl,
     },
     emptyStateTitle: {
-        fontSize: typography.fontSize.xl,
+        fontSize: typography.fontSize.xxl,
         fontWeight: typography.fontWeight.semibold,
-        color: colors.text,
         marginBottom: spacing.sm,
         textAlign: 'center',
     },
     emptyStateSubtitle: {
         fontSize: typography.fontSize.md,
-        color: colors.textSecondary,
         textAlign: 'center',
-        lineHeight: 22,
+        lineHeight: typography.fontSize.md * typography.lineHeight.relaxed,
     },
     emptyStateButton: {
-        marginTop: spacing.xl,
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: spacing.xxl,
         paddingHorizontal: spacing.xxl,
         paddingVertical: spacing.md,
-        backgroundColor: colors.primary,
         borderRadius: borderRadius.full,
-        ...shadows.md,
+        gap: spacing.xs,
     },
     emptyStateButtonText: {
         fontSize: typography.fontSize.md,
         fontWeight: typography.fontWeight.semibold,
-        color: colors.text,
+        color: '#fff',
+    },
+
+    // Multi-select bar - compact Gmail/Google Photos style
+    multiSelectBar: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        paddingTop: spacing.md,
+        paddingHorizontal: HORIZONTAL_PADDING,
+        borderTopLeftRadius: borderRadius.xl,
+        borderTopRightRadius: borderRadius.xl,
+    },
+    multiSelectRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    selectedBadge: {
+        minWidth: 32,
+        height: 32,
+        borderRadius: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: spacing.sm,
+    },
+    selectedBadgeText: {
+        color: '#ffffff',
+        fontSize: typography.fontSize.sm,
+        fontWeight: typography.fontWeight.bold,
+    },
+    actionButtonsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.xs,
+    },
+    actionIconButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    actionIconButtonDisabled: {
+        opacity: 0.4,
     },
 
     // FAB
     fab: {
         position: 'absolute',
-        right: spacing.xl,
+        right: HORIZONTAL_PADDING,
         width: 60,
         height: 60,
         borderRadius: 30,
-        backgroundColor: colors.primary,
         justifyContent: 'center',
         alignItems: 'center',
-        ...shadows.lg,
-    },
-    fabIcon: {
-        fontSize: 32,
-        color: colors.text,
-        fontWeight: typography.fontWeight.regular,
-        marginTop: -2,
     },
 });
