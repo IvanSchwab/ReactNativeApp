@@ -2,29 +2,32 @@
  * QuickNotes App Entry Point
  */
 import 'react-native-get-random-values';
+import 'react-native-url-polyfill/auto';
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppNavigator } from './src/navigation';
-import { ThemeProvider, I18nProvider, useTheme } from './src/contexts';
+import { ThemeProvider, I18nProvider, SupabaseProvider, useTheme } from './src/contexts';
 import { getColors } from './src/constants/theme';
 
 /**
- * Inner app component that has access to theme context
+ * Inner app component that has access to theme and Supabase contexts
  */
 function AppContent() {
   const { isDark } = useTheme();
   const colors = getColors(isDark);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <SafeAreaProvider>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <AppNavigator />
-      </SafeAreaProvider>
-    </View>
+    <SupabaseProvider>
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <SafeAreaProvider>
+          <StatusBar style={isDark ? 'light' : 'dark'} />
+          <AppNavigator />
+        </SafeAreaProvider>
+      </View>
+    </SupabaseProvider>
   );
 }
 
